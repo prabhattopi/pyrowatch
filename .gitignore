@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+dist-ssr/
+coverage/
+*.local
+
+# Environment & secrets (NEVER commit API keys!)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# ML artifacts, datasets & large binary weights
+ml/data/
+ml/runs/
+ml/wandb/
+ml/__pycache__/
+*.pyc
+*.pt
+*.pth
+*.ckpt
+# Keep small quantized demo models only if explicitly added via allowlist
+# !public/models/demo.onnx
+*.onnx
+*.onnx.data
+public/models/*.onnx
+
+# Temporary media recordings
+tmp/
+*.tmp
+recordings/

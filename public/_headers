@@ -1,0 +1,7 @@
+# Required for SharedArrayBuffer (multi-threaded ONNX Runtime Web & DuckDB-WASM)
+# Note: External images/videos must support CORS when credentialless is active.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
