@@ -1,5 +1,7 @@
 # PyroWatch
 
+![PyroWatch — Browser-Edge AI Early-Warning Engine for Recycling Lines](./docs/pyrowatch-thumbnail.svg)
+
 > **Real-time, browser-edge AI early-warning engine** that detects hidden **lithium-ion batteries**, **pressurized canisters**, **e-waste hazards**, and **machinery tanglers** on single-stream recycling intake lines — before they trigger fires or shut down sorting plants.
 
 Built for **Arbiter Hacks V1 — Theme Track: Rethinking Waste**.
@@ -74,11 +76,11 @@ pyrowatch/
     └── types/                      # Shared TypeScript contracts
 ```
 
-## Deployment (Cloudflare Pages — Free Tier)
+## Deployment (Cloudflare Workers Static Assets / Pages — Free Tier)
+- Includes [`wrangler.jsonc`](./wrangler.jsonc) configured for `./dist` with SPA routing so **`npx wrangler deploy`** works out of the box.
 - Build command: `npm run build`
 - Build output directory: `dist`
-- Node version: `20` or higher
-- Oversized local ORT `.wasm` (>24 MiB) is automatically pruned by `vite.config.ts` so every deployed static asset stays well under Cloudflare Pages' 25 MiB per-file limit.
+- Oversized local ORT `.wasm` (>24 MiB) is automatically pruned by `vite.config.ts` so every deployed static asset stays well under Cloudflare's 25 MiB per-file limit.
 
 ## Optional Environment Variables
 Copy `.env.example` to `.env.local` if you want to configure:
