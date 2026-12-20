@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import {
   AlertDeduplicator,
   DEFAULT_FACILITY_CONFIG,
@@ -31,6 +31,7 @@ import { BeltViewport, type FeedSource } from "./components/BeltViewport";
 import { EdgeModelBar } from "./components/EdgeModelBar";
 import { AlertFeed } from "./components/AlertFeed";
 import { BenchmarkTab } from "./features/benchmarks/BenchmarkTab";
+import { AnalyticsTab } from "./features/analytics/AnalyticsTab";
 import type { HazardEvent, InferenceBackend, MappedDetection } from "./types/hazard";
 
 let nextEventCounter = 1;
@@ -552,18 +553,7 @@ export default function App() {
         )}
 
         {activeTab === "analytics" && (
-          <section className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--color-steel-800)] bg-[var(--color-steel-900)] px-6 py-20 text-center">
-            <BarChart3 className="h-10 w-10 text-amber-400" />
-            <h2 className="text-xl font-bold text-white">DuckDB-WASM SQL Analytics Lab</h2>
-            <p className="max-w-lg text-sm text-zinc-400">
-              Coming in <strong className="text-amber-300">Phase 6</strong>: live in-browser SQL
-              queries over your hazard event stream, contamination trend charts, and 1-click CSV /
-              JSON audit export.
-            </p>
-            <span className="mt-2 rounded-full border border-[var(--color-steel-700)] bg-[var(--color-steel-950)] px-3 py-1 text-xs text-zinc-300 tabular-nums">
-              {events.length} session events buffered for SQL ingestion
-            </span>
-          </section>
+          <AnalyticsTab events={events} metrics={metrics} />
         )}
 
         {activeTab === "benchmarks" && (
