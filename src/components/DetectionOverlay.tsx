@@ -32,7 +32,7 @@ export function DetectionOverlay({ detections }: DetectionOverlayProps) {
               borderColor: meta.colorHex,
               boxShadow: isCritical ? `0 0 18px ${meta.colorHex}55` : undefined,
             }}
-            className={`absolute border transition-all duration-75 ${
+            className={`absolute border ${
               isCritical ? "bg-red-500/10" : "bg-transparent"
             }`}
           >

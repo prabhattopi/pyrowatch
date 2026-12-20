@@ -113,7 +113,7 @@ export function TopBar({
 
           <span className="hidden items-center gap-1.5 rounded-full border border-[var(--color-steel-700)] bg-[var(--color-steel-900)] px-2.5 py-1 text-[11px] font-medium text-sky-300 tabular-nums md:inline-flex">
             <Cpu className="h-3 w-3" />
-            {BACKEND_LABEL[backend]} · {Math.round(fps)} FPS
+            {BACKEND_LABEL[backend]} · {fps > 0 && fps < 1 ? `${fps.toFixed(1)} FPS` : `${Math.round(fps)} FPS`}
           </span>
 
           <button

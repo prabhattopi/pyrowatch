@@ -3,12 +3,20 @@ import { BarChart3, Gauge, Info } from "lucide-react";
 import {
   AlertDeduplicator,
   DEFAULT_FACILITY_CONFIG,
+  TemporalBoxTracker,
   assessFrameRisk,
   createSessionMetrics,
   estimateAvoidedImpact,
   mapDetectionsToHazards,
 } from "./domain";
 import { soundAlarm } from "./services/soundAlarm";
+import {
+  detectBestBackend,
+  edgeVision,
+  type BackendPreference,
+  type EdgeEngineState,
+  type EdgeModelId,
+} from "./services/edgeVision";
 import {
   createInitialBeltItems,
   getDemoDetections,
@@ -20,8 +28,9 @@ import {
 import { TopBar, type ActiveTab } from "./components/TopBar";
 import { MetricStrip } from "./components/MetricStrip";
 import { BeltViewport, type FeedSource } from "./components/BeltViewport";
+import { EdgeModelBar } from "./components/EdgeModelBar";
 import { AlertFeed } from "./components/AlertFeed";
-import type { HazardEvent, MappedDetection } from "./types/hazard";
+import type { HazardEvent, InferenceBackend, MappedDetection } from "./types/hazard";
 
 let nextEventCounter = 1;
 
@@ -31,9 +40,20 @@ export default function App() {
   const [isHalted, setIsHalted] = useState(false);
   const [muted, setMuted] = useState(true);
   const [beltSpeed, setBeltSpeed] = useState(1);
-  const [minConfidence, setMinConfidence] = useState(0.5);
+  const [minConfidence, setMinConfidence] = useState(0.35);
   const [fps, setFps] = useState(60);
   const [cameraError, setCameraError] = useState<string | null>(null);
+
+  // Edge AI state — default to MediaPipe EfficientDet-Lite0 for silky real-time CPU tracking
+  const [edgeModelId, setEdgeModelId] = useState<EdgeModelId>("mediapipe/efficientdet-lite0");
+  const [backendPref, setBackendPref] = useState<BackendPreference>("wasm");
+  const [edgeState, setEdgeState] = useState<EdgeEngineState>("idle");
+  const [edgeBackend, setEdgeBackend] = useState<Exclude<InferenceBackend, "demo">>("wasm");
+  const [edgeProgressPct, setEdgeProgressPct] = useState(0);
+  const [edgeProgressText, setEdgeProgressText] = useState("");
+  const [edgeErrorText, setEdgeErrorText] = useState<string | null>(null);
+  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [autoScan, setAutoScan] = useState(true);
 
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState<string | null>(null);
@@ -45,7 +65,9 @@ export default function App() {
 
   const demoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const inferenceBusyRef = useRef(false);
 
   const beltItemsRef = useRef<BeltItem[]>(createInitialBeltItems());
   const offsetPxRef = useRef(0);
@@ -57,6 +79,7 @@ export default function App() {
       DEFAULT_FACILITY_CONFIG.dedupIouThreshold,
     ),
   );
+  const trackerRef = useRef(new TemporalBoxTracker(650, 0.45, 0.25));
   const haltedRef = useRef(isHalted);
   const speedRef = useRef(beltSpeed);
   const mutedRef = useRef(muted);
@@ -74,6 +97,11 @@ export default function App() {
   useEffect(() => {
     minConfRef.current = minConfidence;
   }, [minConfidence]);
+
+  // Detect WebGPU capability up front so the UI badge reflects real hardware
+  useEffect(() => {
+    void detectBestBackend().then((best) => setEdgeBackend(best));
+  }, []);
 
   // Global keyboard shortcuts: Space = E-Stop/Resume, M = Mute/Unmute
   useEffect(() => {
@@ -98,6 +126,46 @@ export default function App() {
     };
   }, [uploadedImageUrl, uploadedVideoUrl]);
 
+  // Helper to log deduplicated hazards consistently across Demo & Edge AI feeds
+  const emitHazards = useCallback(
+    (mapped: MappedDetection[], backendUsed: InferenceBackend) => {
+      if (haltedRef.current) return;
+      const wallNow = Date.now();
+      const newHazards = dedupRef.current.filterNewHazards(mapped, wallNow);
+      if (newHazards.length === 0) return;
+
+      const frameVerdict = assessFrameRisk(mapped, DEFAULT_FACILITY_CONFIG);
+      const built: HazardEvent[] = newHazards.map((det) => {
+        const impact = estimateAvoidedImpact(det.hazardClass, DEFAULT_FACILITY_CONFIG);
+        return {
+          eventId: `evt-${nextEventCounter++}`,
+          timestampMs: wallNow,
+          hazardClass: det.hazardClass,
+          severity: det.severity,
+          rawLabel: det.rawLabel,
+          confidence: det.confidence,
+          riskScore: det.riskContribution,
+          mappingSource: det.mappingSource,
+          estimatedCostAvoidedUsd: impact.costUsd,
+          estimatedDowntimeAvoidedMin: impact.downtimeMin,
+          recommendedAction: frameVerdict.beltAction,
+          box: det.box,
+          backend: backendUsed,
+        };
+      });
+
+      const worst = built.some((e) => e.severity === "critical")
+        ? "critical"
+        : built.some((e) => e.severity === "high")
+          ? "high"
+          : "warning";
+      soundAlarm.trigger(worst, mutedRef.current);
+
+      setEvents((prev) => [...built, ...prev].slice(0, 120));
+    },
+    [],
+  );
+
   // Manage webcam lifecycle cleanly
   useEffect(() => {
     const stopStream = () => {
@@ -116,6 +184,7 @@ export default function App() {
     let cancelled = false;
     setCameraError(null);
     setLiveDetections([]);
+    trackerRef.current.reset();
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError("Browser does not support webcam capture. Use Demo Belt or Upload Feed.");
@@ -148,6 +217,92 @@ export default function App() {
       stopStream();
     };
   }, [feedSource]);
+
+  const handleLoadEdgeModel = useCallback(async () => {
+    setEdgeState("loading");
+    setEdgeErrorText(null);
+    setEdgeProgressPct(0);
+    setEdgeProgressText("Preparing runtime…");
+    try {
+      const usedBackend = await edgeVision.load(edgeModelId, backendPref, (pct, detail) => {
+        setEdgeProgressPct(pct);
+        setEdgeProgressText(detail);
+      });
+      setEdgeBackend(usedBackend);
+      setEdgeState("ready");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Could not load detection model.";
+      setEdgeErrorText(message);
+      setEdgeState("error");
+    }
+  }, [backendPref, edgeModelId]);
+
+  const runSingleEdgeInference = useCallback(async () => {
+    if (!edgeVision.isReady || inferenceBusyRef.current) return;
+    const isImage = feedSource === "upload" && uploadedImageUrl && !uploadedVideoUrl;
+    const target = isImage ? imageRef.current : videoRef.current;
+    if (!target) return;
+
+    inferenceBusyRef.current = true;
+    try {
+      const { detections, latencyMs } = await edgeVision.detect(target, minConfRef.current);
+      const rawMapped = mapDetectionsToHazards(detections, "edge");
+      // Apply EMA smoothing + hold-over tracking on live streams to eliminate box flicker
+      const stabilized = isImage
+        ? rawMapped
+        : trackerRef.current.update(rawMapped, performance.now());
+      setLiveDetections(stabilized);
+      setLastLatencyMs(latencyMs);
+      if (latencyMs > 0) {
+        setFps(1000 / latencyMs);
+      }
+      if (rawMapped.length > 0) {
+        setTotalItemsEvaluated((prev) => prev + rawMapped.length);
+      }
+      emitHazards(stabilized, edgeVision.backend);
+    } finally {
+      inferenceBusyRef.current = false;
+    }
+  }, [emitHazards, feedSource, uploadedImageUrl, uploadedVideoUrl]);
+
+  // Continuous non-overlapping inference loop for Webcam / Uploaded Video
+  // Uses requestAnimationFrame + video.currentTime gating for instant MediaPipe tracking
+  useEffect(() => {
+    if (feedSource === "demo" || edgeState !== "ready" || !autoScan || isHalted) return;
+    if (feedSource === "upload" && uploadedImageUrl && !uploadedVideoUrl) return;
+
+    let stopped = false;
+    let rafId = 0;
+    let lastVideoTime = -1;
+
+    const tick = () => {
+      if (stopped) return;
+      const video = videoRef.current;
+      const hasNewFrame =
+        video && video.readyState >= 2 && video.currentTime !== lastVideoTime;
+
+      if (hasNewFrame && !inferenceBusyRef.current) {
+        lastVideoTime = video.currentTime;
+        void runSingleEdgeInference();
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [
+    autoScan,
+    edgeState,
+    feedSource,
+    isHalted,
+    runSingleEdgeInference,
+    uploadedImageUrl,
+    uploadedVideoUrl,
+  ]);
 
   const assessment = useMemo(
     () => assessFrameRisk(liveDetections, DEFAULT_FACILITY_CONFIG),
@@ -196,7 +351,9 @@ export default function App() {
         let newlyCounted = 0;
         for (const item of beltItemsRef.current) {
           item.x += (pxPerSec / 960) * dtSec;
-          if (!item.counted && item.x >= 0.52) {
+          // Sync item counting with the exact optical scan-zone entry (x >= 0.04)
+          // so Contamination Rate accurately reflects hazards / total items scanned!
+          if (!item.counted && item.x >= 0.04) {
             item.counted = true;
             newlyCounted += 1;
           }
@@ -225,41 +382,7 @@ export default function App() {
         const raw = getDemoDetections(beltItemsRef.current, minConfRef.current);
         const mapped = mapDetectionsToHazards(raw, "demo");
         setLiveDetections(mapped);
-
-        if (!haltedRef.current) {
-          const wallNow = Date.now();
-          const newHazards = dedupRef.current.filterNewHazards(mapped, wallNow);
-          if (newHazards.length > 0) {
-            const frameVerdict = assessFrameRisk(mapped, DEFAULT_FACILITY_CONFIG);
-            const built: HazardEvent[] = newHazards.map((det) => {
-              const impact = estimateAvoidedImpact(det.hazardClass, DEFAULT_FACILITY_CONFIG);
-              return {
-                eventId: `evt-${nextEventCounter++}`,
-                timestampMs: wallNow,
-                hazardClass: det.hazardClass,
-                severity: det.severity,
-                rawLabel: det.rawLabel,
-                confidence: det.confidence,
-                riskScore: det.riskContribution,
-                mappingSource: det.mappingSource,
-                estimatedCostAvoidedUsd: impact.costUsd,
-                estimatedDowntimeAvoidedMin: impact.downtimeMin,
-                recommendedAction: frameVerdict.beltAction,
-                box: det.box,
-                backend: "demo",
-              };
-            });
-
-            const worst = built.some((e) => e.severity === "critical")
-              ? "critical"
-              : built.some((e) => e.severity === "high")
-                ? "high"
-                : "warning";
-            soundAlarm.trigger(worst, mutedRef.current);
-
-            setEvents((prev) => [...built, ...prev].slice(0, 120));
-          }
-        }
+        emitHazards(mapped, "demo");
       }
 
       rafId = requestAnimationFrame(tick);
@@ -267,10 +390,10 @@ export default function App() {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [feedSource]);
+  }, [emitHazards, feedSource]);
 
   const handleInjectHazard = useCallback((kind: DemoItemKind) => {
-    beltItemsRef.current.push(spawnBeltItem(kind, 0.08));
+    beltItemsRef.current.push(spawnBeltItem(kind, 0.06));
   }, []);
 
   const handleUploadFile = useCallback((file: File) => {
@@ -288,19 +411,26 @@ export default function App() {
 
   const handleResetSession = useCallback(() => {
     dedupRef.current.reset();
+    trackerRef.current.reset();
     beltItemsRef.current = createInitialBeltItems();
     setEvents([]);
     setTotalItemsEvaluated(0);
     setInspectBanner(null);
     setIsHalted(false);
+    setLastLatencyMs(null);
   }, []);
+
+  const activeBackend: InferenceBackend = feedSource === "demo" ? "demo" : edgeBackend;
+  const canScanNow =
+    edgeState === "ready" &&
+    (feedSource === "webcam" || (feedSource === "upload" && Boolean(uploadedImageUrl || uploadedVideoUrl)));
 
   return (
     <div className="min-h-screen bg-[var(--color-steel-950)] text-zinc-100">
       <TopBar
         facilityName={DEFAULT_FACILITY_CONFIG.facilityName}
         beltAction={assessment.beltAction}
-        backend="demo"
+        backend={activeBackend}
         fps={fps}
         isHalted={isHalted}
         muted={muted}
@@ -313,6 +443,36 @@ export default function App() {
         {activeTab === "monitor" && (
           <>
             <MetricStrip assessment={assessment} metrics={metrics} />
+
+            {feedSource !== "demo" && (
+              <EdgeModelBar
+                modelId={edgeModelId}
+                onChangeModel={(id) => {
+                  setEdgeModelId(id);
+                  if (edgeState === "ready" && edgeVision.currentModelId !== id) {
+                    setEdgeState("idle");
+                  }
+                }}
+                backendPref={backendPref}
+                onChangeBackendPref={(pref) => {
+                  setBackendPref(pref);
+                  if (edgeState === "ready" && edgeVision.currentPreference !== pref) {
+                    setEdgeState("idle");
+                  }
+                }}
+                engineState={edgeState}
+                backend={edgeBackend}
+                progressPct={edgeProgressPct}
+                progressText={edgeProgressText}
+                errorText={edgeErrorText}
+                lastLatencyMs={lastLatencyMs}
+                autoScan={autoScan}
+                onToggleAutoScan={() => setAutoScan((prev) => !prev)}
+                onLoadModel={() => void handleLoadEdgeModel()}
+                onScanNow={() => void runSingleEdgeInference()}
+                canScanNow={canScanNow}
+              />
+            )}
 
             {inspectBanner && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
@@ -340,9 +500,15 @@ export default function App() {
                 onChangeFeedSource={setFeedSource}
                 demoCanvasRef={demoCanvasRef}
                 videoRef={videoRef}
+                imageRef={imageRef}
                 uploadedImageUrl={uploadedImageUrl}
                 uploadedVideoUrl={uploadedVideoUrl}
                 onUploadFile={handleUploadFile}
+                onImageLoaded={() => {
+                  if (edgeState === "ready") {
+                    void runSingleEdgeInference();
+                  }
+                }}
                 detections={liveDetections}
                 assessment={assessment}
                 isHalted={isHalted}
@@ -354,6 +520,7 @@ export default function App() {
                 onChangeMinConfidence={setMinConfidence}
                 onInjectHazard={handleInjectHazard}
                 cameraError={cameraError}
+                edgeReady={edgeState === "ready"}
               />
 
               <AlertFeed
@@ -369,8 +536,14 @@ export default function App() {
                 ${DEFAULT_FACILITY_CONFIG.downtimeCostPerMinUsd}/min) for triage prioritization.
               </span>
               <span>
-                Shortcuts: <kbd className="rounded bg-[var(--color-steel-800)] px-1.5 py-0.5 text-zinc-300">Space</kbd>{" "}
-                E-Stop · <kbd className="rounded bg-[var(--color-steel-800)] px-1.5 py-0.5 text-zinc-300">M</kbd>{" "}
+                Shortcuts:{" "}
+                <kbd className="rounded bg-[var(--color-steel-800)] px-1.5 py-0.5 text-zinc-300">
+                  Space
+                </kbd>{" "}
+                E-Stop ·{" "}
+                <kbd className="rounded bg-[var(--color-steel-800)] px-1.5 py-0.5 text-zinc-300">
+                  M
+                </kbd>{" "}
                 Mute Alarm
               </span>
             </footer>

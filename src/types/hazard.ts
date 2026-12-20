@@ -29,10 +29,13 @@ export interface RawModelDetection {
   label: string;
   score: number;
   box: BoundingBox;
+  /** Optional persistent object ID (from tracker or conveyor simulator) */
+  trackId?: string;
 }
 
 export interface MappedDetection {
   id: string;
+  trackId?: string;
   rawLabel: string;
   hazardClass: HazardClass;
   severity: SeverityLevel;

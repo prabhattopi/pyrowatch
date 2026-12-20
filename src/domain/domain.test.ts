@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AlertDeduplicator,
   DEFAULT_FACILITY_CONFIG,
+  TemporalBoxTracker,
   assessFrameRisk,
   computeBoxArea,
   computeDetectionRisk,
@@ -30,10 +31,17 @@ describe("hazardTaxonomy", () => {
     expect(bag.mappingSource).toBe("proxy");
   });
 
-  it("falls back safely for unknown labels", () => {
+  it("falls back safely for unknown labels and filters non-waste scene labels", () => {
     const res = mapRawLabelToHazard("mystery object");
     expect(res.hazardClass).toBe("recyclable_clean");
     expect(res.mappingSource).toBe("fallback");
+
+    const filtered = mapDetectionsToHazards([
+      { label: "person", score: 0.98, box: { xmin: 0.1, ymin: 0.1, xmax: 0.8, ymax: 0.9 } },
+      { label: "cell phone", score: 0.72, box: { xmin: 0.2, ymin: 0.2, xmax: 0.5, ymax: 0.5 } },
+    ]);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.rawLabel).toBe("cell phone");
   });
 });
 
@@ -181,5 +189,59 @@ describe("AlertDeduplicator", () => {
 
     // Original region after cooldown expires emits again
     expect(dedup.shouldEmit(battery!, 4500)).toBe(true);
+  });
+
+  it("deduplicates moving conveyor objects strictly by persistent trackId", () => {
+    const dedup = new AlertDeduplicator(1000, 0.35);
+    const [pass1] = mapDetectionsToHazards([
+      {
+        trackId: "belt-item-42",
+        label: "li_ion_battery",
+        score: 0.94,
+        box: { xmin: 0.08, ymin: 0.2, xmax: 0.16, ymax: 0.35 },
+      },
+    ]);
+    const [pass2Moved] = mapDetectionsToHazards([
+      {
+        trackId: "belt-item-42",
+        label: "li_ion_battery",
+        score: 0.92,
+        box: { xmin: 0.65, ymin: 0.2, xmax: 0.73, ymax: 0.35 },
+      },
+    ]);
+
+    expect(dedup.shouldEmit(pass1!, 1000)).toBe(true);
+    // Even after moving across the belt & past cooldown, same trackId emits only once
+    expect(dedup.shouldEmit(pass2Moved!, 5000)).toBe(false);
+  });
+});
+
+describe("TemporalBoxTracker", () => {
+  it("smooths moving boxes, holds briefly across missed frames, and preserves trackId", () => {
+    const tracker = new TemporalBoxTracker(500, 0.5, 0.25);
+    const frame1 = mapDetectionsToHazards([
+      { label: "cell phone", score: 0.6, box: { xmin: 0.2, ymin: 0.2, xmax: 0.5, ymax: 0.5 } },
+    ]);
+    const out1 = tracker.update(frame1, 1000);
+    expect(out1).toHaveLength(1);
+    const id1 = out1[0]?.trackId;
+
+    // Brief missed frame (e.g. confidence dipped below threshold for 150ms) -> box stays visible!
+    const outMiss = tracker.update([], 1150);
+    expect(outMiss).toHaveLength(1);
+    expect(outMiss[0]?.trackId).toBe(id1);
+
+    // Slightly shifted detection re-attaches to same track with EMA smoothing
+    const frame3 = mapDetectionsToHazards([
+      { label: "cell phone", score: 0.8, box: { xmin: 0.24, ymin: 0.2, xmax: 0.54, ymax: 0.5 } },
+    ]);
+    const out3 = tracker.update(frame3, 1250);
+    expect(out3).toHaveLength(1);
+    expect(out3[0]?.trackId).toBe(id1);
+    expect(out3[0]?.box.xmin).toBeCloseTo(0.22, 2);
+
+    // Past TTL hold window -> track expires cleanly
+    const outExpired = tracker.update([], 2000);
+    expect(outExpired).toHaveLength(0);
   });
 });

@@ -100,6 +100,7 @@ export function getDemoDetections(items: BeltItem[], minConfidence: number): Raw
     const halfW = item.width / 2;
     const halfH = item.height / 2;
     detections.push({
+      trackId: `belt-item-${item.id}`,
       label: item.label,
       score: item.confidence,
       box: {

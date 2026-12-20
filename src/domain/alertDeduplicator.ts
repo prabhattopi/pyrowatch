@@ -26,17 +26,21 @@ export function computeIoU(a: BoundingBox, b: BoundingBox): number {
 }
 
 interface RecentAlertRecord {
+  trackId?: string;
   hazardClass: HazardClass;
   box: BoundingBox;
   timestampMs: number;
 }
 
 /**
- * Prevents alert storms when the same hazard lingers across consecutive frames.
- * Tracks recent emissions by (hazardClass + bounding box IoU) inside a cooldown window.
+ * Prevents alert storms when the same hazard lingers across consecutive frames
+ * or translates along a moving conveyor belt.
+ * Tracks recent emissions by persistent `trackId` (if available) or by
+ * `(hazardClass + bounding box IoU)` inside a cooldown window.
  */
 export class AlertDeduplicator {
   private readonly records: RecentAlertRecord[] = [];
+  private readonly seenTrackIds = new Set<string>();
   private readonly cooldownMs: number;
   private readonly iouThreshold: number;
 
@@ -54,6 +58,13 @@ export class AlertDeduplicator {
 
   shouldEmit(detection: MappedDetection, nowMs: number): boolean {
     if (!isHazardClass(detection.hazardClass)) return false;
+
+    // Persistent tracker ID guarantees exactly 1 alert per physical belt item
+    if (detection.trackId) {
+      if (this.seenTrackIds.has(detection.trackId)) return false;
+      this.seenTrackIds.add(detection.trackId);
+      return true;
+    }
 
     this.pruneExpired(nowMs);
 
@@ -79,9 +90,10 @@ export class AlertDeduplicator {
 
   reset(): void {
     this.records.length = 0;
+    this.seenTrackIds.clear();
   }
 
   get activeCount(): number {
-    return this.records.length;
+    return this.records.length + this.seenTrackIds.size;
   }
 }

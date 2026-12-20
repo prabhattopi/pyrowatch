@@ -259,6 +259,32 @@ const COCO_PROXY_MAP: Record<string, { hazardClass: HazardClass; note: string }>
   },
 };
 
+/**
+ * Human / room-background COCO labels ignored during live camera inspection
+ * so operators and walls aren't falsely boxed as "CLEAN recyclable" waste.
+ */
+const IGNORED_SCENE_LABELS = new Set([
+  "person",
+  "chair",
+  "couch",
+  "bed",
+  "dining table",
+  "toilet",
+  "sink",
+  "refrigerator",
+  "clock",
+  "vase",
+  "potted plant",
+  "bench",
+  "car",
+  "bus",
+  "truck",
+]);
+
+export function isIgnoredSceneLabel(rawLabel: string): boolean {
+  return IGNORED_SCENE_LABELS.has(normalizeLabel(rawLabel));
+}
+
 export function normalizeLabel(rawLabel: string): string {
   return rawLabel.trim().toLowerCase().replace(/\s+/g, " ");
 }

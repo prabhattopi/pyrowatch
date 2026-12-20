@@ -10,7 +10,13 @@ import type {
   SessionMetrics,
   SeverityLevel,
 } from "../types/hazard";
-import { HAZARD_TAXONOMY, SEVERITY_RANK, isHazardClass, mapRawLabelToHazard } from "./hazardTaxonomy";
+import {
+  HAZARD_TAXONOMY,
+  SEVERITY_RANK,
+  isHazardClass,
+  isIgnoredSceneLabel,
+  mapRawLabelToHazard,
+} from "./hazardTaxonomy";
 
 export const DEFAULT_FACILITY_CONFIG: FacilityConfig = {
   facilityName: "MRF Intake Line #01",
@@ -65,28 +71,31 @@ export function mapDetectionsToHazards(
   detections: RawModelDetection[],
   idPrefix = "det",
 ): MappedDetection[] {
-  return detections.map((det, idx) => {
-    const mapped = mapRawLabelToHazard(det.label);
-    const meta = HAZARD_TAXONOMY[mapped.hazardClass];
-    const riskContribution = computeDetectionRisk(mapped.hazardClass, det.score, det.box);
+  return detections
+    .filter((det) => !isIgnoredSceneLabel(det.label))
+    .map((det, idx) => {
+      const mapped = mapRawLabelToHazard(det.label);
+      const meta = HAZARD_TAXONOMY[mapped.hazardClass];
+      const riskContribution = computeDetectionRisk(mapped.hazardClass, det.score, det.box);
 
-    return {
-      id: `${idPrefix}-${idx}`,
-      rawLabel: det.label,
-      hazardClass: mapped.hazardClass,
-      severity: meta.severity,
-      confidence: clamp(det.score, 0, 1),
-      box: {
-        xmin: clamp(det.box.xmin, 0, 1),
-        ymin: clamp(det.box.ymin, 0, 1),
-        xmax: clamp(det.box.xmax, 0, 1),
-        ymax: clamp(det.box.ymax, 0, 1),
-      },
-      mappingSource: mapped.mappingSource,
-      riskContribution,
-      note: mapped.note,
-    };
-  });
+      return {
+        id: `${idPrefix}-${idx}`,
+        trackId: det.trackId,
+        rawLabel: det.label,
+        hazardClass: mapped.hazardClass,
+        severity: meta.severity,
+        confidence: clamp(det.score, 0, 1),
+        box: {
+          xmin: clamp(det.box.xmin, 0, 1),
+          ymin: clamp(det.box.ymin, 0, 1),
+          xmax: clamp(det.box.xmax, 0, 1),
+          ymax: clamp(det.box.ymax, 0, 1),
+        },
+        mappingSource: mapped.mappingSource,
+        riskContribution,
+        note: mapped.note,
+      };
+    });
 }
 
 export function emptyClassCounts(): Record<HazardClass, number> {

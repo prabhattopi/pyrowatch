@@ -21,9 +21,11 @@ interface BeltViewportProps {
   onChangeFeedSource: (source: FeedSource) => void;
   demoCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  imageRef: React.RefObject<HTMLImageElement | null>;
   uploadedImageUrl: string | null;
   uploadedVideoUrl: string | null;
   onUploadFile: (file: File) => void;
+  onImageLoaded?: () => void;
   detections: MappedDetection[];
   assessment: RiskAssessment;
   isHalted: boolean;
@@ -35,6 +37,7 @@ interface BeltViewportProps {
   onChangeMinConfidence: (val: number) => void;
   onInjectHazard: (kind: DemoItemKind) => void;
   cameraError: string | null;
+  edgeReady: boolean;
 }
 
 const QUICK_INJECT: { label: string; kind: DemoItemKind; tone: string }[] = [
@@ -70,9 +73,11 @@ export function BeltViewport({
   onChangeFeedSource,
   demoCanvasRef,
   videoRef,
+  imageRef,
   uploadedImageUrl,
   uploadedVideoUrl,
   onUploadFile,
+  onImageLoaded,
   detections,
   assessment,
   isHalted,
@@ -84,6 +89,7 @@ export function BeltViewport({
   onChangeMinConfidence,
   onInjectHazard,
   cameraError,
+  edgeReady,
 }: BeltViewportProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -219,7 +225,9 @@ export function BeltViewport({
         {/* Uploaded Static Image */}
         {feedSource === "upload" && uploadedImageUrl && !uploadedVideoUrl && (
           <img
+            ref={imageRef}
             src={uploadedImageUrl}
+            onLoad={onImageLoaded}
             alt="Uploaded waste inspection frame"
             className="h-full w-full object-contain"
           />
@@ -353,8 +361,17 @@ export function BeltViewport({
           </div>
         ) : (
           <div className="text-[11px] text-zinc-400">
-            Live WebGPU/WASM object detection plugs into this feed in{" "}
-            <strong className="text-sky-300">Phase 4</strong>.
+            {edgeReady ? (
+              <span>
+                Live <strong className="text-emerald-300">Edge AI active</strong> — detections run
+                locally in your browser.
+              </span>
+            ) : (
+              <span>
+                Click <strong className="text-sky-300">Load Edge AI Model</strong> above to run
+                real-time detection locally.
+              </span>
+            )}
           </div>
         )}
       </div>
