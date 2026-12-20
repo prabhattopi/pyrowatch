@@ -1,14 +1,43 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { readdirSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// Industry note:
-// - Cross-Origin-Opener-Policy & Cross-Origin-Embedder-Policy unlock SharedArrayBuffer
-//   so ONNX Runtime Web & DuckDB-WASM can run multi-threaded inside the browser.
-// - `credentialless` (instead of `require-corp`) avoids blocking CORS-safe external assets.
+/**
+ * Cloudflare Pages free tier rejects individual static files larger than 25 MiB.
+ * MediaPipe's runtime loads from CDN (~4.4 MB model) and Transformers.js can fetch
+ * ORT WASM from CDN when absent, so pruning oversized >24 MiB local WASM artifacts
+ * ensures smooth first-try edge deployments.
+ */
+function pruneOversizedWasm(): Plugin {
+  return {
+    name: "prune-oversized-wasm",
+    apply: "build",
+    closeBundle() {
+      const assetsDir = join(process.cwd(), "dist", "assets");
+      try {
+        for (const file of readdirSync(assetsDir)) {
+          if (!file.endsWith(".wasm")) continue;
+          const fullPath = join(assetsDir, file);
+          const sizeBytes = statSync(fullPath).size;
+          if (sizeBytes > 24 * 1024 * 1024) {
+            rmSync(fullPath);
+            console.log(
+              `[prune-oversized-wasm] Removed ${file} (${(sizeBytes / 1024 / 1024).toFixed(1)} MB) for Cloudflare Pages 25 MiB limit.`,
+            );
+          }
+        }
+      } catch {
+        // Ignore when dist/assets does not exist
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), pruneOversizedWasm()],
   server: {
     port: 5173,
     headers: {
@@ -27,7 +56,6 @@ export default defineConfig({
     format: "es",
   },
   optimizeDeps: {
-    // Prevent Vite from pre-bundling large WASM runtime loaders prematurely
     exclude: ["@huggingface/transformers", "onnxruntime-web", "@duckdb/duckdb-wasm"],
   },
   test: {

@@ -175,7 +175,10 @@ export function BenchmarkTab({ activeBackend, lastLatencyMs, liveFps }: Benchmar
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-steel-800)] pb-4">
           <div>
             <h2 className="text-base font-semibold text-white">
-              Custom YOLO11n Validation Report (`metrics.json`)
+              Custom YOLO11n Validation Report{" "}
+              <code className="rounded bg-[var(--color-steel-950)] px-1.5 py-0.5 font-mono text-xs text-sky-300">
+                metrics.json
+              </code>
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
               Run <code className="text-sky-300">ml/train_pyrowatch_yolo.ipynb</code> on free Google
@@ -328,7 +331,11 @@ export function BenchmarkTab({ activeBackend, lastLatencyMs, liveFps }: Benchmar
       <section className="rounded-xl border border-[var(--color-steel-800)] bg-[var(--color-steel-900)] p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-white">
-            6-Class Hazard Taxonomy (`ml/data_template.yaml` ↔ `hazardTaxonomy.ts`)
+            6-Class Hazard Taxonomy{" "}
+            <span className="font-normal text-zinc-400">
+              (<code className="text-zinc-300">ml/data_template.yaml</code> ↔{" "}
+              <code className="text-zinc-300">hazardTaxonomy.ts</code>)
+            </span>
           </h2>
           <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400">
             <Terminal className="h-3.5 w-3.5" />

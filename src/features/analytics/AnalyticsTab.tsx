@@ -238,7 +238,12 @@ export function AnalyticsTab({ events, metrics }: AnalyticsTabProps) {
       <section className="rounded-xl border border-[var(--color-steel-800)] bg-[var(--color-steel-900)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-white">Live SQL Console (`hazards` table)</h3>
+            <h3 className="text-sm font-semibold text-white">
+              Live SQL Console{" "}
+              <code className="rounded bg-[var(--color-steel-950)] px-1.5 py-0.5 font-mono text-xs text-amber-300">
+                hazards
+              </code>
+            </h3>
             {PRESET_SQL_QUERIES.map((preset) => (
               <button
                 key={preset.id}

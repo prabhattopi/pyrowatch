@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Info } from "lucide-react";
 import {
   AlertDeduplicator,
   DEFAULT_FACILITY_CONFIG,
@@ -30,6 +29,7 @@ import { MetricStrip } from "./components/MetricStrip";
 import { BeltViewport, type FeedSource } from "./components/BeltViewport";
 import { EdgeModelBar } from "./components/EdgeModelBar";
 import { AlertFeed } from "./components/AlertFeed";
+import { DeepInspectModal } from "./components/DeepInspectModal";
 import { BenchmarkTab } from "./features/benchmarks/BenchmarkTab";
 import { AnalyticsTab } from "./features/analytics/AnalyticsTab";
 import type { HazardEvent, InferenceBackend, MappedDetection } from "./types/hazard";
@@ -63,7 +63,8 @@ export default function App() {
   const [liveDetections, setLiveDetections] = useState<MappedDetection[]>([]);
   const [events, setEvents] = useState<HazardEvent[]>([]);
   const [totalItemsEvaluated, setTotalItemsEvaluated] = useState(0);
-  const [inspectBanner, setInspectBanner] = useState<HazardEvent | null>(null);
+  const [inspectEvent, setInspectEvent] = useState<HazardEvent | null>(null);
+  const [inspectSnapshot, setInspectSnapshot] = useState<string | null>(null);
 
   const demoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -417,10 +418,42 @@ export default function App() {
     beltItemsRef.current = createInitialBeltItems();
     setEvents([]);
     setTotalItemsEvaluated(0);
-    setInspectBanner(null);
+    setInspectEvent(null);
+    setInspectSnapshot(null);
     setIsHalted(false);
     setLastLatencyMs(null);
   }, []);
+
+  const handleOpenDeepInspect = useCallback(
+    (ev: HazardEvent) => {
+      let dataUrl: string | null = null;
+      try {
+        const source =
+          feedSource === "demo"
+            ? demoCanvasRef.current
+            : feedSource === "upload" && uploadedImageUrl && !uploadedVideoUrl
+              ? imageRef.current
+              : videoRef.current;
+
+        if (source instanceof HTMLCanvasElement) {
+          dataUrl = source.toDataURL("image/jpeg", 0.78);
+        } else if (source instanceof HTMLVideoElement && source.readyState >= 2) {
+          const snap = document.createElement("canvas");
+          snap.width = Math.min(640, source.videoWidth || 640);
+          snap.height = Math.round(snap.width * ((source.videoHeight || 360) / (source.videoWidth || 640)));
+          snap.getContext("2d")?.drawImage(source, 0, 0, snap.width, snap.height);
+          dataUrl = snap.toDataURL("image/jpeg", 0.78);
+        } else if (source instanceof HTMLImageElement && source.complete) {
+          dataUrl = source.src;
+        }
+      } catch {
+        dataUrl = null;
+      }
+      setInspectSnapshot(dataUrl);
+      setInspectEvent(ev);
+    },
+    [feedSource, uploadedImageUrl, uploadedVideoUrl],
+  );
 
   const activeBackend: InferenceBackend = feedSource === "demo" ? "demo" : edgeBackend;
   const canScanNow =
@@ -476,26 +509,6 @@ export default function App() {
               />
             )}
 
-            {inspectBanner && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
-                <div className="flex items-center gap-2">
-                  <Info className="h-4 w-4 shrink-0" />
-                  <span>
-                    Selected <strong>{inspectBanner.rawLabel}</strong> (risk{" "}
-                    {inspectBanner.riskScore}). Hybrid multimodal <strong>Deep Inspect</strong>{" "}
-                    verifier connects here in <strong>Phase 7</strong>.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInspectBanner(null)}
-                  className="text-sky-300 underline hover:text-white"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
             <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
               <BeltViewport
                 feedSource={feedSource}
@@ -528,7 +541,7 @@ export default function App() {
               <AlertFeed
                 events={events}
                 onClear={() => setEvents([])}
-                onInspectEvent={(ev) => setInspectBanner(ev)}
+                onInspectEvent={handleOpenDeepInspect}
               />
             </div>
 
@@ -564,6 +577,17 @@ export default function App() {
           />
         )}
       </main>
+
+      {inspectEvent && (
+        <DeepInspectModal
+          event={inspectEvent}
+          snapshotDataUrl={inspectSnapshot}
+          onClose={() => {
+            setInspectEvent(null);
+            setInspectSnapshot(null);
+          }}
+        />
+      )}
     </div>
   );
 }
