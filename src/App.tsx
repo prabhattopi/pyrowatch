@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Gauge, Info } from "lucide-react";
+import { BarChart3, Info } from "lucide-react";
 import {
   AlertDeduplicator,
   DEFAULT_FACILITY_CONFIG,
@@ -30,6 +30,7 @@ import { MetricStrip } from "./components/MetricStrip";
 import { BeltViewport, type FeedSource } from "./components/BeltViewport";
 import { EdgeModelBar } from "./components/EdgeModelBar";
 import { AlertFeed } from "./components/AlertFeed";
+import { BenchmarkTab } from "./features/benchmarks/BenchmarkTab";
 import type { HazardEvent, InferenceBackend, MappedDetection } from "./types/hazard";
 
 let nextEventCounter = 1;
@@ -566,15 +567,11 @@ export default function App() {
         )}
 
         {activeTab === "benchmarks" && (
-          <section className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--color-steel-800)] bg-[var(--color-steel-900)] px-6 py-20 text-center">
-            <Gauge className="h-10 w-10 text-sky-400" />
-            <h2 className="text-xl font-bold text-white">ML Training &amp; Benchmark Lab</h2>
-            <p className="max-w-lg text-sm text-zinc-400">
-              Coming in <strong className="text-sky-300">Phase 5</strong>: reproducible Google Colab
-              YOLO→ONNX pipeline for ZeroWaste / WaRP / TACO / Li-ion battery datasets, plus real
-              precision, recall, mAP, and latency benchmarks.
-            </p>
-          </section>
+          <BenchmarkTab
+            activeBackend={activeBackend}
+            lastLatencyMs={lastLatencyMs}
+            liveFps={fps}
+          />
         )}
       </main>
     </div>

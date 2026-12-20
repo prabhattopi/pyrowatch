@@ -1,0 +1,16 @@
+# PyroWatch 6-Class MRF Hazard Dataset Configuration
+# Matches `src/domain/hazardTaxonomy.ts` 1-to-1 so exported ONNX models
+# map directly to PyroWatch risk weights and operator E-Stop rules.
+
+path: ./data/pyrowatch_mrf
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: li_ion_battery
+  1: pressurized_can
+  2: e_waste_device
+  3: tangler_film
+  4: wet_contaminant
+  5: recyclable_clean
